@@ -1,0 +1,141 @@
+{
+  "name": "02 - Weekly Spend Summary Report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "cb964140-4bd9-4673-a492-7924cd5507e0",
+      "name": "Weekly Schedule (Sunday 9 AM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices"
+        },
+        "options": {}
+      },
+      "id": "3b2b3f47-f54a-4309-b754-cca57a16a9a5",
+      "name": "Read Invoices Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        0
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "09C0XynehdTNvqXb",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Aggregate last 7 days invoices and generate clean HTML report for PDF conversion\nconst rows = $input.all().map(i => i.json).filter(r => r.Invoice_Number);\n\nconst now = new Date();\nconst sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);\n\nconst weeklyRows = rows.filter(r => {\n  const dt = new Date(r.Processed_At || r.Invoice_Date);\n  return !isNaN(dt) && dt >= sevenDaysAgo;\n});\n\nconst dataset = weeklyRows.length > 0 ? weeklyRows : rows; // fallback to all rows for testing\nlet totalEgp = 0;\nlet unpaidEgp = 0;\nlet flaggedCount = 0;\nconst bySupplier = {};\n\nfor (const r of dataset) {\n  const amt = Number(r.Total_EGP || 0);\n  const status = String(r.Status || '');\n  if (status !== 'Rejected') {\n    totalEgp += amt;\n    if (status.toLowerCase().includes('unpaid')) unpaidEgp += amt;\n    const sup = r.Supplier_Name || 'Unknown';\n    bySupplier[sup] = (bySupplier[sup] || 0) + amt;\n  }\n  if (String(r.Price_Variance_Flag || '').startsWith('YES')) flaggedCount += 1;\n}\n\nconst supplierRowsHtml = Object.entries(bySupplier)\n  .sort((a, b) => b[1] - a[1])\n  .map(([sup, amt]) => `<tr><td style=\"padding:8px;border-bottom:1px solid #e2e8f0;\">${sup}</td><td style=\"padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:bold;\">${amt.toLocaleString('en-US', {minimumFractionDigits: 2})} EGP</td></tr>`)\n  .join('');\n\nconst invoiceRowsHtml = dataset.map(r => `\n  <tr>\n    <td style=\"padding:7px;border-bottom:1px solid #edf2f7;\">${r.Invoice_Date || ''}</td>\n    <td style=\"padding:7px;border-bottom:1px solid #edf2f7;\">${r.Supplier_Name || ''}</td>\n    <td style=\"padding:7px;border-bottom:1px solid #edf2f7;\">${r.Invoice_Number || ''}</td>\n    <td style=\"padding:7px;border-bottom:1px solid #edf2f7;text-align:right;\">${Number(r.Total_EGP || 0).toLocaleString('en-US', {minimumFractionDigits: 2})}</td>\n    <td style=\"padding:7px;border-bottom:1px solid #edf2f7;\">${r.Status || ''}</td>\n  </tr>\n`).join('');\n\nconst html = `<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"><style>\n  body { font-family: Arial, sans-serif; color: #1a202c; margin: 32px; }\n  h1 { color: #1e3a8a; border-bottom: 3px solid #2563eb; padding-bottom: 8px; }\n  .kpi-grid { display: flex; gap: 16px; margin: 20px 0; }\n  .kpi { flex: 1; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; }\n  .kpi-label { font-size: 12px; color: #64748b; text-transform: uppercase; }\n  .kpi-val { font-size: 22px; font-weight: bold; color: #0f172a; margin-top: 4px; }\n  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }\n  th { background: #1e3a8a; color: white; text-align: left; padding: 9px; }\n</style></head>\n<body>\n  <h1>Weekly Accounts-Payable Spend Summary</h1>\n  <p style=\"color:#475569;\">Generated on: ${now.toISOString().slice(0, 10)} | Scope: ${weeklyRows.length > 0 ? 'Last 7 Days' : 'All Recorded Invoices (Test Mode)'}</p>\n  <div class=\"kpi-grid\">\n    <div class=\"kpi\"><div class=\"kpi-label\">Total Spend (EGP)</div><div class=\"kpi-val\">${totalEgp.toLocaleString('en-US', {minimumFractionDigits: 2})}</div></div>\n    <div class=\"kpi\"><div class=\"kpi-label\">Unpaid Balance (EGP)</div><div class=\"kpi-val\">${unpaidEgp.toLocaleString('en-US', {minimumFractionDigits: 2})}</div></div>\n    <div class=\"kpi\"><div class=\"kpi-label\">Invoices Processed</div><div class=\"kpi-val\">${dataset.length}</div></div>\n    <div class=\"kpi\"><div class=\"kpi-label\">Price Variance Flags</div><div class=\"kpi-val\">${flaggedCount}</div></div>\n  </div>\n  <h2>Spend Breakdown by Supplier</h2>\n  <table><thead><tr><th>Supplier</th><th style=\"text-align:right;\">Total (EGP)</th></tr></thead><tbody>${supplierRowsHtml}</tbody></table>\n  <h2 style=\"margin-top:24px;\">Invoice Register</h2>\n  <table><thead><tr><th>Date</th><th>Supplier</th><th>Invoice #</th><th style=\"text-align:right;\">Total (EGP)</th><th>Status</th></tr></thead><tbody>${invoiceRowsHtml}</tbody></table>\n</body></html>`;\n\nreturn [{\n  json: {\n    report_date: now.toISOString().slice(0, 10),\n    total_egp: totalEgp,\n    unpaid_egp: unpaidEgp,\n    invoice_count: dataset.length,\n    flagged_count: flaggedCount,\n    report_html: html\n  }\n}];\n"
+      },
+      "id": "756a1b24-f7cd-4164-b29d-9a6ab289eae4",
+      "name": "Build Weekly HTML Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "eng.moustafa.saied@gmail.com",
+        "subject": "=Weekly AP Spend Summary - {{ $('Build Weekly HTML Report').first().json.report_date }}",
+        "message": "={{ $('Build Weekly HTML Report').first().json.report_html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "dd05f78c-7616-4670-9909-4db333f136a6",
+      "name": "Email Finance Manager",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        784,
+        0
+      ],
+      "webhookId": "88c669bf-2412-4777-baad-e94f9297aca7",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "7f9cwkfgSXMvKz3s",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Weekly Schedule (Sunday 9 AM)": {
+      "main": [
+        [
+          {
+            "node": "Read Invoices Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Invoices Sheet": {
+      "main": [
+        [
+          {
+            "node": "Build Weekly HTML Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Weekly HTML Report": {
+      "main": [
+        [
+          {
+            "node": "Email Finance Manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "23289150-87ee-460b-95f0-d5e3d92d494a",
+  "meta": {
+    "instanceId": "c69176356af3a620eb978f1400cfb824a0ff19c0e147c71dfe2316fd64f6085c"
+  },
+  "nodeGroups": [],
+  "id": "yRLlkjxVf0NaAUlJ",
+  "tags": []
+}

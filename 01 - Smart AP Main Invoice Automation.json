@@ -1,0 +1,1682 @@
+{
+  "name": "01 - Smart AP Main Invoice Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "labelIds": [
+            "Label_3844991493121420409"
+          ]
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "id": "4e3cfb68-1038-4a0b-9f35-f77244d7ba1c",
+      "name": "Gmail Trigger (invoices@)",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        256
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "7f9cwkfgSXMvKz3s",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Split all email attachments into separate n8n items (1 item per invoice file)\nconst output = [];\n\nfor (const item of $input.all()) {\n  const binaries = item.binary || {};\n  const binaryKeys = Object.keys(binaries);\n  const subject = item.json.subject || 'No Subject';\n  const fromEmail = item.json.from?.text || item.json.from || 'unknown';\n  const emailId = item.json.id || '';\n\n  for (const key of binaryKeys) {\n    const file = binaries[key];\n    const mime = (file.mimeType || '').toLowerCase();\n    const fileName = file.fileName || `invoice_${Date.now()}`;\n\n    // Only keep PDFs and images (skip email signatures / tiny icons if needed)\n    if (mime.includes('pdf') || mime.includes('image/')) {\n      output.push({\n        json: {\n          email_id: emailId,\n          email_subject: subject,\n          sender_email: fromEmail,\n          file_name: fileName,\n          mime_type: mime,\n          is_pdf: mime.includes('pdf'),\n          retry_count: 0,\n          corrective_prompt: ''\n        },\n        binary: {\n          data: file\n        }\n      });\n    }\n  }\n}\n\nreturn output;\n"
+      },
+      "id": "f5274a3a-82e1-4b69-b9ab-8f230ea014f6",
+      "name": "Split Attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "24246b35-30ca-42bd-8cbd-966dcf36fd5f",
+      "name": "Loop Over Invoices",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        560,
+        256
+      ],
+      "retryOnFail": false,
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "name": "={{ $now.format('yyyy-MM') }}_{{ $json.file_name }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive",
+          "cachedResultUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "1g5ckGW1tvrKazm13W0l1PF83ALLsjgih",
+          "mode": "list",
+          "cachedResultName": "Smart_AP_Google_Sheets_Template",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/1g5ckGW1tvrKazm13W0l1PF83ALLsjgih"
+        },
+        "options": {}
+      },
+      "id": "dd4dcc7b-b2c4-4fbb-94c4-074d19425945",
+      "name": "Archive Original to Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        800,
+        256
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "FkJF4sVQq8NWc9FX",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Preserve both the Google Drive archive link and original binary data\nconst loopItem = $('Loop Over Invoices').first();\nconst driveData = $input.first().json;\n\nreturn [{\n  json: {\n    ...loopItem.json,\n    drive_file_id: driveData.id || '',\n    drive_file_url: driveData.webViewLink || `https://drive.google.com/file/d/${driveData.id || ''}/view`\n  },\n  binary: loopItem.binary\n}];\n"
+      },
+      "id": "eca0bdaa-d9ba-4909-9b1b-f0ad18a6591b",
+      "name": "Preserve Binary & Drive Link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1008,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "73958ce6-5b7a-4d31-89ff-7c454e4a062a",
+              "leftValue": "={{ $json.is_pdf }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "22edfde9-4f05-43f9-ae71-70e7398af4a5",
+      "name": "Is PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1232,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {
+          "keepSource": "binary"
+        }
+      },
+      "id": "99905d77-1d67-480f-9388-7536955d984b",
+      "name": "Extract Text from PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        1456,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7808fdd9-8e8c-4fa8-bdab-3fee6ad7adcb",
+              "leftValue": "={{ ($json.text || '').trim().length }}",
+              "rightValue": 30,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8386f2a8-0db9-4bf8-8423-e397b4db8bf7",
+      "name": "Has Readable Text?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare base64 payload for Gemini Vision OCR (for scanned PDFs & phone photos)\nconst item = $input.first();\nconst bin = item.binary?.data;\nif (!bin) {\n  throw new Error('Missing binary attachment for OCR');\n}\n\nconst buffer = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst base64Data = buffer.toString('base64');\n\nreturn [{\n  json: {\n    ...item.json,\n    ocr_base64: base64Data,\n    ocr_mime: bin.mimeType || item.json.mime_type || 'image/jpeg'\n  }\n}];\n"
+      },
+      "id": "b25d96dc-20b4-441f-b5c8-159259701d36",
+      "name": "Prepare Image/Scan for OCR",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: 'Transcribe all text and numbers from this invoice accurately as plain text. IMPORTANT PRIVACY RULE: Immediately replace any bank account number, IBAN, or SWIFT code with [MASKED_BANK_DETAIL]. Do not summarize.' }, { inline_data: { mime_type: $json.ocr_mime, data: $json.ocr_base64 } }] }] }) }}",
+        "options": {}
+      },
+      "id": "2d8d5846-6653-4857-a2e4-c815ec208972",
+      "name": "Gemini Vision OCR (Scan/Photo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1888,
+        384
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "M3qiI14qqHWipmeZ",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ETHICS GUARDRAIL: Mask supplier bank details BEFORE sending text to the extraction LLM\nconst current = $input.first().json;\nconst baseMeta = $('Preserve Binary & Drive Link').first().json;\n\n// Pull text either from PDF extractor or Gemini OCR response\nlet rawText = '';\nif (typeof current.text === 'string' && current.text.trim().length > 0) {\n  rawText = current.text;\n} else if (current.candidates && current.candidates[0]?.content?.parts?.[0]?.text) {\n  rawText = current.candidates[0].content.parts[0].text;\n} else {\n  rawText = JSON.stringify(current);\n}\n\n// Regex patterns for Egyptian & International IBANs, SWIFT/BIC, and Bank Account numbers\nconst patterns = [\n  /\\b[A-Z]{2}\\d{2}[\\s-]?[A-Z0-9]{4}[\\s-]?[A-Z0-9]{4}[\\s-]?[A-Z0-9]{4}[\\s-]?[A-Z0-9]{4}[\\s-]?[A-Z0-9]{0,13}\\b/gi, // IBAN (incl. EG 29-char)\n  /(IBAN|Account\\s*No\\.?|Account\\s*Number|Bank\\s*Account|Acct\\.?\\s*#|رقم\\s*الحساب|الأيبان|ايبان)\\s*[:#-]?\\s*[A-Z0-9\\s-]{8,34}/gi,\n  /(SWIFT|BIC|Routing\\s*No\\.?|Sort\\s*Code|سويفت)\\s*[:#-]?\\s*[A-Z0-9]{6,14}/gi\n];\n\nlet maskedText = rawText;\nlet maskedCount = 0;\n\nfor (const regex of patterns) {\n  maskedText = maskedText.replace(regex, (match) => {\n    maskedCount += 1;\n    return '[MASKED_BANK_DETAIL]';\n  });\n}\n\nreturn [{\n  json: {\n    ...baseMeta,\n    masked_text: maskedText,\n    bank_fields_masked: maskedCount,\n    retry_count: baseMeta.retry_count || 0,\n    corrective_prompt: baseMeta.corrective_prompt || ''\n  }\n}];\n"
+      },
+      "id": "8cf1c84b-c0ee-4982-bfb1-b779b77c59d6",
+      "name": "Mask Bank Details (Regex)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2128,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Extract structured invoice fields from the following masked invoice text. Return ONLY valid JSON matching the required schema.\n\nRules:\n1. Never include bank account numbers, IBANs, or SWIFT codes.\n2. Extract all numbers and totals EXACTLY as printed on the invoice—NEVER recalculate, adjust, or fix math errors yourself.\n3. Convert dates to YYYY-MM-DD (interpret slash dates like 13/11/2026 as DD/MM/YYYY). If any required field (supplier_name, invoice_number, or invoice_date) is blank or missing on the invoice, return an empty string \"\" — NEVER guess or write \"N/A\", \"Unknown\", or default dates like 1970-01-01.\n4. Fix any reversed Arabic PDF text (e.g., \"رول ل ل ي ن ل ا ة كرش\" -> \"شركة النيل للورق\") and reversed parentheses. If both an English name and an Arabic name are shown for the same supplier (e.g., \"شركة النيل للورق (Nile Paper Supplies)\"), extract the clean English supplier name (e.g., \"Nile Paper Supplies\") so it matches master records.\n5. Detect currency (EGP, USD, EUR, SAR, AED).\n\n{{ $json.corrective_prompt ? '--- PREVIOUS VALIDATION FEEDBACK ---\\n' + $json.corrective_prompt + '\\n------------------------------------\\n' : '' }}\n\nINVOICE TEXT:\n{{ $json.masked_text }}",
+        "hasOutputParser": true
+      },
+      "id": "5de9bc45-9872-4267-b04c-2f97ebe2d267",
+      "name": "Gemini Invoice Extractor",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [
+        2400,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-flash-lite-latest",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "8a615c5c-c8e8-4fa5-8ee1-49168ec9a6f5",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        2352,
+        480
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "M3qiI14qqHWipmeZ",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"supplier_name\": {\n      \"type\": \"string\",\n      \"description\": \"Official supplier name\"\n    },\n    \"supplier_tax_id\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Tax registration number if present\"\n    },\n    \"invoice_number\": {\n      \"type\": \"string\"\n    },\n    \"invoice_date\": {\n      \"type\": \"string\",\n      \"description\": \"ISO format YYYY-MM-DD\"\n    },\n    \"due_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"ISO format YYYY-MM-DD\"\n    },\n    \"currency\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"EGP\",\n        \"USD\",\n        \"EUR\",\n        \"SAR\",\n        \"AED\"\n      ]\n    },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"description\": {\n            \"type\": \"string\"\n          },\n          \"quantity\": {\n            \"type\": \"number\"\n          },\n          \"unit_price\": {\n            \"type\": \"number\"\n          },\n          \"line_total\": {\n            \"type\": \"number\"\n          }\n        },\n        \"required\": [\n          \"description\",\n          \"quantity\",\n          \"unit_price\",\n          \"line_total\"\n        ]\n      }\n    },\n    \"subtotal\": {\n      \"type\": \"number\"\n    },\n    \"discount_amount\": {\n      \"type\": \"number\"\n    },\n    \"vat_amount\": {\n      \"type\": \"number\"\n    },\n    \"withholding_tax\": {\n      \"type\": \"number\"\n    },\n    \"total_amount\": {\n      \"type\": \"number\"\n    },\n    \"extraction_confidence\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"high\",\n        \"medium\",\n        \"low\"\n      ]\n    }\n  },\n  \"required\": [\n    \"supplier_name\",\n    \"invoice_number\",\n    \"invoice_date\",\n    \"currency\",\n    \"line_items\",\n    \"subtotal\",\n    \"vat_amount\",\n    \"total_amount\"\n  ]\n}"
+      },
+      "id": "df0d8bf5-f6db-4d6f-92ce-431e5d528c2f",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        2560,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo",
+          "mode": "list",
+          "cachedResultName": "Smart_AP_Google_Sheets_Template",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2138633907,
+          "mode": "list",
+          "cachedResultName": "Invoices",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo/edit#gid=2138633907"
+        },
+        "options": {}
+      },
+      "id": "58b3fad7-e8a7-4e59-8843-d6544bb01e97",
+      "name": "Read Existing Invoices",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2720,
+        256
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "09C0XynehdTNvqXb",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo",
+          "mode": "list",
+          "cachedResultName": "Smart_AP_Google_Sheets_Template",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 250736413,
+          "mode": "list",
+          "cachedResultName": "Suppliers",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo/edit#gid=250736413"
+        },
+        "options": {}
+      },
+      "id": "90a52227-1dda-40f9-a553-f0beeede1f9e",
+      "name": "Read Suppliers",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2928,
+        256
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "09C0XynehdTNvqXb",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo",
+          "mode": "list",
+          "cachedResultName": "Smart_AP_Google_Sheets_Template",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1987152067,
+          "mode": "list",
+          "cachedResultName": "Line_Items",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo/edit#gid=1987152067"
+        },
+        "options": {}
+      },
+      "id": "bdbd4dab-a89d-47bd-9bc8-ed44584d5205",
+      "name": "Read Line Items History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3152,
+        256
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "09C0XynehdTNvqXb",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// CORE VALIDATION LAYER: Maths, Required Fields, Duplicate Check, New Supplier & Price Variance (>15%)\nconst TOLERANCE = 0.5;\nconst VARIANCE_THRESHOLD = 0.15;\n\n// Get latest extraction output and workflow metadata\nconst llmOutput = $('Gemini Invoice Extractor').first().json;\nconst invoice = llmOutput.output || llmOutput;\n\nlet meta;\ntry {\n  meta = $('Prepare Corrective Retry').first().json;\n} catch (e) {\n  meta = $('Mask Bank Details (Regex)').first().json;\n}\n\nconst retryCount = meta.retry_count || 0;\n\n// Fetch reference sheets safely\nconst existingInvoices = $('Read Existing Invoices').all().map(i => i.json).filter(r => r.Invoice_Key);\nconst suppliersList = $('Read Suppliers').all().map(i => i.json).filter(r => r.Supplier_Name);\nconst lineHistory = $('Read Line Items History').all().map(i => i.json).filter(r => r.Item_Name);\n\n// Exclude rejected invoices from price history comparison\nconst rejectedKeys = new Set(\n  existingInvoices\n    .filter(r => String(r.Status || '').trim().toLowerCase() === 'rejected')\n    .map(r => String(r.Invoice_Key || '').trim().toLowerCase())\n);\n\nconst errors = [];\n\n// 1. Required fields validation\nconst INVALID_PLACEHOLDERS = new Set(['', 'n/a', 'na', 'none', 'null', 'unknown', 'undefined']);\nconst requiredFields = ['supplier_name', 'invoice_number', 'invoice_date', 'currency', 'total_amount'];\nfor (const field of requiredFields) {\n  const val = String(invoice[field] ?? '').trim().toLowerCase();\n  if (INVALID_PLACEHOLDERS.has(val)) {\n    errors.push(`Missing required field: ${field}`);\n  }\n}\n\nconst invDate = String(invoice.invoice_date || '').trim();\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(invDate) || invDate < '2020-01-01') {\n  errors.push(`Invalid or missing invoice_date: \"${invDate}\"`);\n}\n\n// 2. Line items math validation\nlet calcSubtotal = 0;\nif (Array.isArray(invoice.line_items) && invoice.line_items.length > 0) {\n  invoice.line_items.forEach((item, idx) => {\n    const qty = Number(item.quantity || 0);\n    const price = Number(item.unit_price || 0);\n    const lineTotal = Number(item.line_total || 0);\n    const expectedLine = Number((qty * price).toFixed(2));\n\n    if (Math.abs(expectedLine - lineTotal) > TOLERANCE) {\n      errors.push(`Line ${idx + 1} (${item.description}): ${qty} * ${price} = ${expectedLine}, but extracted line_total is ${lineTotal}`);\n    }\n    calcSubtotal += lineTotal;\n  });\n\n  if (Math.abs(calcSubtotal - Number(invoice.subtotal || 0)) > TOLERANCE) {\n    errors.push(`Subtotal mismatch: sum of line items (${calcSubtotal.toFixed(2)}) != extracted subtotal (${invoice.subtotal})`);\n  }\n} else {\n  errors.push('No line items were extracted.');\n}\n\n// 3. Grand Total math validation\nconst subtotal = Number(invoice.subtotal || 0);\nconst discount = Number(invoice.discount_amount || 0);\nconst vat = Number(invoice.vat_amount || 0);\nconst wht = Number(invoice.withholding_tax || 0);\nconst extractedTotal = Number(invoice.total_amount || 0);\nconst expectedTotal = Number((subtotal - discount + vat - wht).toFixed(2));\n\nif (Math.abs(expectedTotal - extractedTotal) > TOLERANCE) {\n  errors.push(`Total mismatch: subtotal(${subtotal}) - discount(${discount}) + VAT(${vat}) - WHT(${wht}) = ${expectedTotal}, but extracted total_amount is ${extractedTotal}`);\n}\n\n// 4. Composite Duplicate Check (Supplier + Invoice Number)\nconst normSupplier = String(invoice.supplier_name || '').trim().toLowerCase();\nconst normInvNum = String(invoice.invoice_number || '').trim().toLowerCase();\nconst invoiceKey = `${normSupplier}::${normInvNum}`;\n\nconst isDuplicate = existingInvoices.some(row =>\n  String(row.Invoice_Key || '').trim().toLowerCase() === invoiceKey\n);\n\n// Flexible supplier matching for bilingual or slightly varied names\nconst suppliersMatch = (a, b) => {\n  if (!a || !b) return false;\n  return a === b || a.includes(b) || b.includes(a);\n};\n\n// 5. New Supplier Check\nconst isNewSupplier = !suppliersList.some(s => {\n  const sName = String(s.Supplier_Name || '').trim().toLowerCase();\n  return suppliersMatch(sName, normSupplier) ||\n    (invoice.supplier_tax_id && String(s.Tax_ID || '').trim() === String(invoice.supplier_tax_id).trim());\n});\n\n// 6. Stretch Goal: Price Variance (>15% vs last valid order for same supplier & item)\nconst varianceAlerts = [];\nif (Array.isArray(invoice.line_items)) {\n  for (const item of invoice.line_items) {\n    const normItem = String(item.description || '').trim().toLowerCase();\n    const matchingHistory = lineHistory.filter(h => {\n      const hKey = String(h.Invoice_Key || '').trim().toLowerCase();\n      if (rejectedKeys.has(hKey)) return false;\n      const hSupplier = String(h.Supplier_Name || '').trim().toLowerCase();\n      const hItem = String(h.Item_Name || '').trim().toLowerCase();\n      return suppliersMatch(hSupplier, normSupplier) &&\n        (hItem === normItem || hItem.includes(normItem) || normItem.includes(hItem));\n    });\n\n    if (matchingHistory.length > 0) {\n      const lastRecord = matchingHistory[matchingHistory.length - 1];\n      const lastPrice = Number(lastRecord.Unit_Price || 0);\n      const currPrice = Number(item.unit_price || 0);\n      if (lastPrice > 0) {\n        const diffRatio = Math.abs(currPrice - lastPrice) / lastPrice;\n        if (diffRatio > VARIANCE_THRESHOLD) {\n          const pct = (diffRatio * 100).toFixed(1);\n          const direction = currPrice > lastPrice ? 'higher' : 'lower';\n          varianceAlerts.push(`${item.description}: ${currPrice} vs last ${lastPrice} (${pct}% ${direction})`);\n        }\n      }\n    }\n  }\n}\n\nconst priceVarianceFlag = varianceAlerts.length > 0;\nconst isValid = errors.length === 0 && !isDuplicate;\n\n// Determine route\nlet validationStatus = 'valid';\nif (errors.length > 0) {\n  validationStatus = retryCount < 2 ? 'retry' : 'manual_review';\n} else if (isDuplicate) {\n  validationStatus = 'duplicate';\n}\n\nconst correctivePrompt = errors.length > 0\n  ? 'CORRECTION REQUIRED (Attempt ' + (retryCount + 1) + '): Your previous JSON had these validation errors:\\n- ' + errors.join('\\n- ') + '\\nRe-read the invoice text carefully and fix all numbers and fields so that line items sum to subtotal and subtotal - discount + VAT - withholding_tax equals total_amount.'\n  : '';\n\nreturn [{\n  json: {\n    ...meta,\n    invoice,\n    invoice_key: invoiceKey,\n    is_duplicate: isDuplicate,\n    is_valid: isValid,\n    is_new_supplier: isNewSupplier,\n    price_variance_flag: priceVarianceFlag,\n    price_variance_details: varianceAlerts.join(' | '),\n    validation_errors: errors,\n    validation_errors_text: errors.join('; '),\n    validation_status: validationStatus,\n    corrective_prompt: correctivePrompt,\n    retry_count: retryCount\n  }\n}];"
+      },
+      "id": "b96857a6-55eb-40d9-b33b-29d1abadaa22",
+      "name": "Validation, Duplicate & Price Variance",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3392,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.validation_status }}",
+                    "rightValue": "duplicate",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Duplicate"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.validation_status }}",
+                    "rightValue": "retry",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Retry"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.validation_status }}",
+                    "rightValue": "manual_review",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Manual Review"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.validation_status }}",
+                    "rightValue": "valid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Valid"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3e268b8e-6c79-46ce-8ca1-690d95b0a707",
+      "name": "Route Validation Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3648,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0CNKFNQP6F",
+          "mode": "list",
+          "cachedResultName": "n8n-alerts"
+        },
+        "text": "=:no_entry: *Duplicate Invoice Blocked*\n*Supplier:* {{ $json.invoice.supplier_name }}\n*Invoice #:* {{ $json.invoice.invoice_number }}\n*File:* <{{ $json.drive_file_url }}|View Original in Drive>\n_Invoice was NOT written to Google Sheets._",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "c26238e9-44a8-4b56-a1ac-1fa30ec791ed",
+      "name": "Slack Duplicate Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        3952,
+        0
+      ],
+      "webhookId": "0cd7af1b-c470-40f7-9b8a-064492f59e3b",
+      "credentials": {
+        "slackApi": {
+          "id": "9hnnxFpPCanukJ7z",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Increment retry_count and loop back to Gemini Extractor with corrective prompt\nconst item = $input.first().json;\nreturn [{\n  json: {\n    ...item,\n    retry_count: (item.retry_count || 0) + 1\n  }\n}];\n"
+      },
+      "id": "9c557661-7be7-4cd2-bd55-bf5bd41c9962",
+      "name": "Prepare Corrective Retry",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3952,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0CNKFNQP6F",
+          "mode": "list",
+          "cachedResultName": "n8n-alerts"
+        },
+        "text": "=:warning: *Invoice Failed Validation After Retries (Manual Review Required)*\n*File:* {{ $json.file_name }}\n*Supplier:* {{ $json.invoice.supplier_name || 'Unknown' }}\n*Errors:* {{ $json.validation_errors_text }}\n*Original File:* <{{ $json.drive_file_url }}|Open in Drive>",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "09c74419-fd48-42e4-af89-acb9554503cd",
+      "name": "Slack Manual Review Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        3952,
+        288
+      ],
+      "webhookId": "f707f040-c0c5-4dd0-b96e-99ff5003c16d",
+      "credentials": {
+        "slackApi": {
+          "id": "9hnnxFpPCanukJ7z",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "ea6b421d-873d-41b8-a74d-7710bd802499",
+              "leftValue": "={{ $json.invoice.currency }}",
+              "rightValue": "EGP",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "86d5c4ad-819a-46e6-bf1a-99e637cb178a",
+      "name": "Needs FX Conversion?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3952,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://open.er-api.com/v6/latest/{{ $json.invoice.currency }}",
+        "options": {}
+      },
+      "id": "e9d226b2-2929-4651-9b34-fa43a4d71522",
+      "name": "Fetch Live FX Rate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4192,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Compute live EGP conversion using Exchange Rate API response\nconst fxResponse = $input.first().json;\nconst validated = $('Validation, Duplicate & Price Variance').first().json;\nconst currency = validated.invoice.currency || 'EGP';\nconst totalOriginal = Number(validated.invoice.total_amount || 0);\n\nlet exchangeRate = 1;\nif (currency !== 'EGP') {\n  exchangeRate = Number(fxResponse.rates?.EGP || 50);\n}\n\nconst totalEgp = Number((totalOriginal * exchangeRate).toFixed(2));\n\n// Build approval reasons\nconst approvalReasons = [];\nif (totalEgp >= 50000) approvalReasons.push(`Amount is 50,000 EGP or higher (${totalEgp.toLocaleString()} EGP)`);\nif (totalEgp < 0) approvalReasons.push(`Credit Note / Negative Amount (${totalEgp.toLocaleString()} EGP)`);\nif (validated.is_new_supplier) approvalReasons.push('New Supplier (not in approved Suppliers sheet)');\nif (validated.price_variance_flag) approvalReasons.push(`Price Variance >15%: ${validated.price_variance_details}`);\n\nreturn [{\n  json: {\n    ...validated,\n    exchange_rate: exchangeRate,\n    total_egp: totalEgp,\n    needs_approval: approvalReasons.length > 0,\n    approval_reasons: approvalReasons.join(' • ')\n  }\n}];\n"
+      },
+      "id": "bc12bcbb-6a85-4401-a5d6-c37d462b9392",
+      "name": "Calculate EGP Total",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4416,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Invoice is already in EGP (rate = 1)\nconst validated = $input.first().json;\nconst totalEgp = Number(validated.invoice.total_amount || 0);\n\nconst approvalReasons = [];\nif (totalEgp > 50000) approvalReasons.push(`Amount exceeds 50,000 EGP (${totalEgp.toLocaleString()} EGP)`);\nif (totalEgp < 0) approvalReasons.push(`Credit Note / Negative Amount (${totalEgp.toLocaleString()} EGP)`);\nif (validated.is_new_supplier) approvalReasons.push('New Supplier (not in approved Suppliers sheet)');\nif (validated.price_variance_flag) approvalReasons.push(`Price Variance >15%: ${validated.price_variance_details}`);\n\nreturn [{\n  json: {\n    ...validated,\n    exchange_rate: 1,\n    total_egp: totalEgp,\n    needs_approval: approvalReasons.length > 0,\n    approval_reasons: approvalReasons.join(' • ')\n  }\n}];\n"
+      },
+      "id": "625e1d3f-945c-49fc-ae24-910b47115853",
+      "name": "Set EGP Rate = 1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4416,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "87eb107b-379a-4e67-9532-4a599d2f9f32",
+              "leftValue": "={{ $json.needs_approval }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "079ef15c-4c20-42db-a487-23291ffb3978",
+      "name": "Needs Human Approval?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4656,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0CNTK06L73",
+          "mode": "list",
+          "cachedResultName": "finance-ap"
+        },
+        "message": "=:rotating_light: *Human Approval Required for Supplier Invoice*\n*Supplier:* {{ $json.invoice.supplier_name }}\n*Invoice #:* {{ $json.invoice.invoice_number }}\n*Date:* {{ $json.invoice.invoice_date }}\n*Amount:* {{ $json.invoice.total_amount }} {{ $json.invoice.currency }} (~{{ $json.total_egp }} EGP @ {{ $json.exchange_rate }})\n*Reason(s):* {{ $json.approval_reasons }}\n*Original File:* {{ $json.drive_file_url }}\n\nPlease approve or reject this entry:",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Approve Invoice",
+            "disapproveLabel": "Reject Invoice"
+          }
+        },
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "cd99dcc2-4317-453a-9732-b8a47296299c",
+      "name": "Slack Approval Wait",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        4896,
+        368
+      ],
+      "webhookId": "959d905f-ba43-4f45-85d0-eb0fa8a8264d",
+      "credentials": {
+        "slackApi": {
+          "id": "9hnnxFpPCanukJ7z",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare final Invoice row and Line Items rows after Approval Gate\nconst current = $input.first().json;\n\n// Pull enriched invoice object (whether it came through Slack approval or direct)\nlet base;\ntry {\n  base = $('Calculate EGP Total').first().json;\n} catch (e) {\n  base = $('Set EGP Rate = 1').first().json;\n}\n\nconst wasApprovedViaSlack = current.data?.approved === true || current.approved === true;\nconst wasRejectedViaSlack = current.data?.approved === false || current.approved === false;\n\nlet finalStatus = 'Unpaid (Auto-Validated)';\nlet approvedBy = 'Auto-Rule (<50k & Known Supplier)';\n\nif (base.needs_approval) {\n  if (wasRejectedViaSlack) {\n    finalStatus = 'Rejected';\n    approvedBy = current.data?.user || current.user || 'Slack Approver (Rejected)';\n  } else {\n    finalStatus = 'Unpaid (Human Approved)';\n    approvedBy = current.data?.user || current.user || 'Slack Human Approver';\n  }\n}\n\nreturn [{\n  json: {\n    ...base,\n    final_status: finalStatus,\n    approved_by: approvedBy,\n    processed_at: new Date().toISOString()\n  }\n}];\n"
+      },
+      "id": "f25f325e-2742-480e-bc8d-1bd024e7b347",
+      "name": "Prepare Final Record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5152,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo",
+          "mode": "list",
+          "cachedResultName": "Smart_AP_Google_Sheets_Template",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Invoice_Key": "={{ $json.invoice_key }}",
+            "Supplier_Name": "={{ $json.invoice.supplier_name }}",
+            "Tax_ID": "={{ $json.invoice.supplier_tax_id || '' }}",
+            "Invoice_Number": "={{ $json.invoice.invoice_number }}",
+            "Invoice_Date": "={{ $json.invoice.invoice_date }}",
+            "Due_Date": "={{ $json.invoice.due_date || '' }}",
+            "Currency": "={{ $json.invoice.currency }}",
+            "Subtotal": "={{ $json.invoice.subtotal }}",
+            "Discount": "={{ $json.invoice.discount_amount || 0 }}",
+            "VAT": "={{ $json.invoice.vat_amount }}",
+            "Withholding_Tax": "={{ $json.invoice.withholding_tax || 0 }}",
+            "Total_Original": "={{ $json.invoice.total_amount }}",
+            "Exchange_Rate": "={{ $json.exchange_rate }}",
+            "Total_EGP": "={{ $json.total_egp }}",
+            "Status": "={{ $json.final_status }}",
+            "Approved_By": "={{ $json.approved_by }}",
+            "Price_Variance_Flag": "={{ $json.price_variance_flag ? 'YES: ' + $json.price_variance_details : 'NO' }}",
+            "Drive_File_URL": "={{ $json.drive_file_url }}",
+            "Processed_At": "={{ $json.processed_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Invoice_Key",
+              "displayName": "Invoice_Key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Supplier_Name",
+              "displayName": "Supplier_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Tax_ID",
+              "displayName": "Tax_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Invoice_Number",
+              "displayName": "Invoice_Number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Invoice_Date",
+              "displayName": "Invoice_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Due_Date",
+              "displayName": "Due_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Subtotal",
+              "displayName": "Subtotal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Discount",
+              "displayName": "Discount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "VAT",
+              "displayName": "VAT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Withholding_Tax",
+              "displayName": "Withholding_Tax",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total_Original",
+              "displayName": "Total_Original",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Exchange_Rate",
+              "displayName": "Exchange_Rate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total_EGP",
+              "displayName": "Total_EGP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Approved_By",
+              "displayName": "Approved_By",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Price_Variance_Flag",
+              "displayName": "Price_Variance_Flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Drive_File_URL",
+              "displayName": "Drive_File_URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Processed_At",
+              "displayName": "Processed_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "cb77972e-eb55-4180-b85a-7f31e732704d",
+      "name": "Append to Invoices Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        5392,
+        464
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "09C0XynehdTNvqXb",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Expand invoice line_items array into rows for the Line_Items sheet\nconst data = $('Prepare Final Record').first().json;\nconst inv = data.invoice;\nconst items = Array.isArray(inv.line_items) ? inv.line_items : [];\n\nreturn items.map(li => ({\n  json: {\n    Invoice_Key: data.invoice_key,\n    Supplier_Name: inv.supplier_name,\n    Invoice_Date: inv.invoice_date,\n    Item_Name: li.description,\n    Quantity: li.quantity,\n    Unit_Price: li.unit_price,\n    Currency: inv.currency,\n    Line_Total: li.line_total\n  }\n}));\n"
+      },
+      "id": "c53e9e2a-0b27-47ee-b5bb-9386f76ac2d7",
+      "name": "Expand Line Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5632,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Line_Items"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Invoice_Key": "={{ $json.Invoice_Key }}",
+            "Supplier_Name": "={{ $json.Supplier_Name }}",
+            "Invoice_Date": "={{ $json.Invoice_Date }}",
+            "Item_Name": "={{ $json.Item_Name }}",
+            "Quantity": "={{ $json.Quantity }}",
+            "Unit_Price": "={{ $json.Unit_Price }}",
+            "Currency": "={{ $json.Currency }}",
+            "Line_Total": "={{ $json.Line_Total }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Invoice_Key",
+              "displayName": "Invoice_Key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Supplier_Name",
+              "displayName": "Supplier_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Invoice_Date",
+              "displayName": "Invoice_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Item_Name",
+              "displayName": "Item_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Quantity",
+              "displayName": "Quantity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Unit_Price",
+              "displayName": "Unit_Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Line_Total",
+              "displayName": "Line_Total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "afb57f5e-afbb-4e4e-9661-c9f3cbd3c9b7",
+      "name": "Append to Line_Items Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        5856,
+        464
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "09C0XynehdTNvqXb",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo",
+          "mode": "list",
+          "cachedResultName": "Smart_AP_Google_Sheets_Template",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Accuracy_Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $now.toISO() }}",
+            "File_Name": "={{ $('Validation, Duplicate & Price Variance').first().json.file_name }}",
+            "Invoice_Key": "={{ $('Validation, Duplicate & Price Variance').first().json.invoice_key }}",
+            "Outcome": "={{ $('Validation, Duplicate & Price Variance').first().json.validation_status }}",
+            "Retries_Used": "={{ $('Validation, Duplicate & Price Variance').first().json.retry_count }}",
+            "Bank_Fields_Masked": "={{ $('Validation, Duplicate & Price Variance').first().json.bank_fields_masked }}",
+            "Errors_Caught": "={{ $('Validation, Duplicate & Price Variance').first().json.validation_errors_text || 'None' }}",
+            "Drive_File_URL": "={{ $('Validation, Duplicate & Price Variance').first().json.drive_file_url }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "File_Name",
+              "displayName": "File_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Invoice_Key",
+              "displayName": "Invoice_Key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Outcome",
+              "displayName": "Outcome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Retries_Used",
+              "displayName": "Retries_Used",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Bank_Fields_Masked",
+              "displayName": "Bank_Fields_Masked",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Errors_Caught",
+              "displayName": "Errors_Caught",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Drive_File_URL",
+              "displayName": "Drive_File_URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "825ce258-fd09-4028-9588-49d5736fce36",
+      "name": "Log to Accuracy_Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        6112,
+        256
+      ],
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "09C0XynehdTNvqXb",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger (invoices@)": {
+      "main": [
+        [
+          {
+            "node": "Split Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Attachments": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Invoices": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Archive Original to Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archive Original to Drive": {
+      "main": [
+        [
+          {
+            "node": "Preserve Binary & Drive Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preserve Binary & Drive Link": {
+      "main": [
+        [
+          {
+            "node": "Is PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is PDF?": {
+      "main": [
+        [
+          {
+            "node": "Extract Text from PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Image/Scan for OCR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text from PDF": {
+      "main": [
+        [
+          {
+            "node": "Has Readable Text?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Readable Text?": {
+      "main": [
+        [
+          {
+            "node": "Mask Bank Details (Regex)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Image/Scan for OCR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Image/Scan for OCR": {
+      "main": [
+        [
+          {
+            "node": "Gemini Vision OCR (Scan/Photo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Vision OCR (Scan/Photo)": {
+      "main": [
+        [
+          {
+            "node": "Mask Bank Details (Regex)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mask Bank Details (Regex)": {
+      "main": [
+        [
+          {
+            "node": "Gemini Invoice Extractor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini Invoice Extractor",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Gemini Invoice Extractor",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Invoice Extractor": {
+      "main": [
+        [
+          {
+            "node": "Read Existing Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Existing Invoices": {
+      "main": [
+        [
+          {
+            "node": "Read Suppliers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Suppliers": {
+      "main": [
+        [
+          {
+            "node": "Read Line Items History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Line Items History": {
+      "main": [
+        [
+          {
+            "node": "Validation, Duplicate & Price Variance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validation, Duplicate & Price Variance": {
+      "main": [
+        [
+          {
+            "node": "Route Validation Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Validation Result": {
+      "main": [
+        [
+          {
+            "node": "Slack Duplicate Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Corrective Retry",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack Manual Review Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Needs FX Conversion?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Corrective Retry": {
+      "main": [
+        [
+          {
+            "node": "Gemini Invoice Extractor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack Duplicate Alert": {
+      "main": [
+        [
+          {
+            "node": "Log to Accuracy_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack Manual Review Alert": {
+      "main": [
+        [
+          {
+            "node": "Log to Accuracy_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs FX Conversion?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Live FX Rate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set EGP Rate = 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Live FX Rate": {
+      "main": [
+        [
+          {
+            "node": "Calculate EGP Total",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate EGP Total": {
+      "main": [
+        [
+          {
+            "node": "Needs Human Approval?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set EGP Rate = 1": {
+      "main": [
+        [
+          {
+            "node": "Needs Human Approval?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Human Approval?": {
+      "main": [
+        [
+          {
+            "node": "Slack Approval Wait",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Final Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack Approval Wait": {
+      "main": [
+        [
+          {
+            "node": "Prepare Final Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Final Record": {
+      "main": [
+        [
+          {
+            "node": "Append to Invoices Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Invoices Sheet": {
+      "main": [
+        [
+          {
+            "node": "Expand Line Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand Line Items": {
+      "main": [
+        [
+          {
+            "node": "Append to Line_Items Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Line_Items Sheet": {
+      "main": [
+        [
+          {
+            "node": "Log to Accuracy_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to Accuracy_Log": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "052e86a2-77d2-4009-aa59-3f87b2d773ab",
+  "meta": {
+    "instanceId": "c69176356af3a620eb978f1400cfb824a0ff19c0e147c71dfe2316fd64f6085c"
+  },
+  "nodeGroups": [],
+  "id": "NYyVZNoHSpjuns2q",
+  "tags": []
+}

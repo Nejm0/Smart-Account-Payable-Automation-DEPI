@@ -1,0 +1,118 @@
+{
+  "name": "05 - Query Invoices Calculator (Tool)",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "supplier_name"
+            },
+            {
+              "name": "status"
+            },
+            {
+              "name": "month_yyyy_mm"
+            },
+            {
+              "name": "min_amount_egp",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "id": "622f01fc-aa6c-43b8-bd9f-0167e8e8c8ad",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo",
+          "mode": "list",
+          "cachedResultName": "Smart_AP_Google_Sheets_Template",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2138633907,
+          "mode": "list",
+          "cachedResultName": "Invoices",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11FHmaYMbnfC5cU3ncXFZGtMYhDV3VaiRdsNlkInOvLo/edit#gid=2138633907"
+        },
+        "options": {}
+      },
+      "id": "0802cc0e-fce6-4315-8ce9-99b2f0b9c1d4",
+      "name": "Read Invoices Sheet1",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        288,
+        0
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "09C0XynehdTNvqXb",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Deterministic JS calculator for the Slack AI Agent (Zero Math Hallucination)\nconst args = $('When Executed by Another Workflow').first().json;\nconst rows = $input.all().map(i => i.json).filter(r => r.Invoice_Number);\n\nconst supplierFilter = String(args.supplier_name || '').trim().toLowerCase();\nconst statusFilter = String(args.status || '').trim().toLowerCase();\nconst monthFilter = String(args.month_yyyy_mm || '').trim();\nconst minAmount = Number(args.min_amount_egp || 0);\n\nconst matched = rows.filter(r => {\n  if (supplierFilter && !String(r.Supplier_Name || '').toLowerCase().includes(supplierFilter)) return false;\n  if (statusFilter && !String(r.Status || '').toLowerCase().includes(statusFilter)) return false;\n  if (monthFilter && !String(r.Invoice_Date || '').startsWith(monthFilter)) return false;\n  if (minAmount > 0 && Number(r.Total_EGP || 0) < minAmount) return false;\n  return true;\n});\n\nconst totalEgp = matched.reduce((sum, r) => sum + Number(r.Total_EGP || 0), 0);\n\nconst summaryList = matched.map(r => ({\n  supplier: r.Supplier_Name,\n  invoice_number: r.Invoice_Number,\n  date: r.Invoice_Date,\n  total_original: `${r.Total_Original} ${r.Currency}`,\n  total_egp: Number(r.Total_EGP || 0),\n  status: r.Status,\n  approved_by: r.Approved_By,\n  price_variance: r.Price_Variance_Flag,\n  drive_url: r.Drive_File_URL\n}));\n\nreturn [{\n  json: {\n    matched_count: matched.length,\n    total_egp: Number(totalEgp.toFixed(2)),\n    filters_applied: { supplier_name: supplierFilter || 'ALL', status: statusFilter || 'ALL', month_yyyy_mm: monthFilter || 'ALL', min_amount_egp: minAmount },\n    invoices: summaryList\n  }\n}];\n"
+      },
+      "id": "e3a667e0-c1b8-4e03-b55d-0db22375b4c9",
+      "name": "Filter & Calculate Exact Totals",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Read Invoices Sheet1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Invoices Sheet1": {
+      "main": [
+        [
+          {
+            "node": "Filter & Calculate Exact Totals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "bb1712a3-20a7-4c57-99a7-2cce0bc9438b",
+  "meta": {
+    "instanceId": "c69176356af3a620eb978f1400cfb824a0ff19c0e147c71dfe2316fd64f6085c"
+  },
+  "nodeGroups": [],
+  "id": "9o2rzdI9Cd3vJUp1",
+  "tags": []
+}

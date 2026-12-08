@@ -1,0 +1,72 @@
+{
+  "name": "04 - Global Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "4f4b9932-bc2e-444d-9bab-cd6381730b12",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0CNKFNQP6F",
+          "mode": "list",
+          "cachedResultName": "n8n-alerts"
+        },
+        "text": "=:x: *n8n Workflow Execution Error*\n*Workflow:* {{ $json.workflow.name }}\n*Failed Node:* {{ $json.execution.lastNodeExecuted }}\n*Error Message:* {{ $json.execution.error.message }}\n*Execution URL:* {{ $json.execution.url }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "fee23389-26f1-4f2e-b112-dfa48971205f",
+      "name": "Send Error Alert to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        304,
+        0
+      ],
+      "webhookId": "2b95bd93-6bcc-46bc-bdc5-2c66393b4529",
+      "credentials": {
+        "slackApi": {
+          "id": "9hnnxFpPCanukJ7z",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "dddd14fa-ef83-43ea-81ac-c2c99ede722d",
+  "meta": {
+    "instanceId": "c69176356af3a620eb978f1400cfb824a0ff19c0e147c71dfe2316fd64f6085c"
+  },
+  "nodeGroups": [],
+  "id": "mK1LocCMjXnX0aGq",
+  "tags": []
+}
